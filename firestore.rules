@@ -1,0 +1,60 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && getUserData().role == "admin";
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // USERS COLLECTION
+    match /users/{uid} {
+      // User can read their own profile, Admin can read all user profiles
+      allow read: if isOwner(uid) || isAdmin();
+
+      // Student can register their own profile with role "student". Cannot set role to "admin".
+      allow create: if isAuthenticated() && 
+                    isOwner(uid) && 
+                    request.resource.data.role == "student" &&
+                    (!("email" in request.resource.data) || request.resource.data.email == null);
+
+      // Admin user account creation
+      allow create: if isAuthenticated() && isAdmin();
+
+      // Users cannot escalate role to admin
+      allow update: if (isOwner(uid) && request.resource.data.role == resource.data.role) || isAdmin();
+
+      // Only admin can delete user profiles
+      allow delete: if isAdmin();
+    }
+
+    // MEDICAL APPLICATIONS COLLECTION
+    match /medicalApplications/{applicationId} {
+      // Student can create their own medical application (studentUid must match auth.uid)
+      allow create: if isAuthenticated() && 
+                    request.resource.data.studentUid == request.auth.uid;
+
+      // Student can read only their own medical applications; Admin can read all
+      allow read: if (isAuthenticated() && resource.data.studentUid == request.auth.uid) || isAdmin();
+
+      // Only Admin can update medical applications
+      allow update: if isAdmin();
+
+      // Only Admin can delete medical applications
+      allow delete: if isAdmin();
+    }
+  }
+}
