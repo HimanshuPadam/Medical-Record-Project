@@ -1,5 +1,10 @@
 import { jsPDF } from 'jspdf';
 import { MedicalApplication } from '../types';
+import { formatDoctorName } from '../utils/formatters';
+
+export const getDefaultApplicationLetterText = (app: Partial<MedicalApplication>): string => {
+  return `I, ${app.studentName || '[Student Name]'}, bearing Registration Number ${app.registrationNumber || '[Reg No]'}, student of ${app.programme || '[Programme]'}, Semester ${app.semester || '1'}, request medical leave from ${app.medicalStartDate || '[Start Date]'} to ${app.medicalEndDate || '[End Date]'} due to ${app.diseaseName || '[Disease]'}.\n\nI was treated/consulted by ${formatDoctorName(app.doctorName || '[Doctor Name]')} at ${app.hospitalName || '[Hospital Name]'}.\n\nI request you to kindly consider my medical leave for the above-mentioned period.`;
+};
 
 export const generateMedicalLeavePDF = (app: MedicalApplication): jsPDF => {
   const doc = new jsPDF({
@@ -78,26 +83,36 @@ export const generateMedicalLeavePDF = (app: MedicalApplication): jsPDF => {
   doc.text('Respected Sir/Madam,', margin, yPos);
   yPos += 10;
 
-  // --- BODY PARAGRAPH 1 ---
+  // --- BODY PARAGRAPHS ---
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10.5);
   
-  const bodyText1 = `I, ${app.studentName}, bearing Registration Number ${app.registrationNumber}, student of ${app.programme}, Semester ${app.semester}, request medical leave from ${app.medicalStartDate} to ${app.medicalEndDate} due to ${app.diseaseName}.`;
-  
-  const lines1 = doc.splitTextToSize(bodyText1, contentWidth);
-  doc.text(lines1, margin, yPos);
-  yPos += (lines1.length * 6) + 4;
+  if (app.applicationLetter && app.applicationLetter.trim()) {
+    const paragraphs = app.applicationLetter.trim().split('\n\n');
+    paragraphs.forEach((p) => {
+      const lines = doc.splitTextToSize(p.trim(), contentWidth);
+      doc.text(lines, margin, yPos);
+      yPos += (lines.length * 5.5) + 4;
+    });
+    yPos += 6;
+  } else {
+    const bodyText1 = `I, ${app.studentName}, bearing Registration Number ${app.registrationNumber}, student of ${app.programme}, Semester ${app.semester}, request medical leave from ${app.medicalStartDate} to ${app.medicalEndDate} due to ${app.diseaseName}.`;
+    
+    const lines1 = doc.splitTextToSize(bodyText1, contentWidth);
+    doc.text(lines1, margin, yPos);
+    yPos += (lines1.length * 6) + 4;
 
-  // --- BODY PARAGRAPH 2 ---
-  const bodyText2 = `I was treated/consulted by Dr. ${app.doctorName} at ${app.hospitalName}.`;
-  const lines2 = doc.splitTextToSize(bodyText2, contentWidth);
-  doc.text(lines2, margin, yPos);
-  yPos += (lines2.length * 6) + 4;
+    // --- BODY PARAGRAPH 2 ---
+    const bodyText2 = `I was treated/consulted by ${formatDoctorName(app.doctorName)} at ${app.hospitalName}.`;
+    const lines2 = doc.splitTextToSize(bodyText2, contentWidth);
+    doc.text(lines2, margin, yPos);
+    yPos += (lines2.length * 6) + 4;
 
-  // --- BODY PARAGRAPH 3 ---
-  const bodyText3 = `I request you to kindly consider my medical leave for the above-mentioned period.`;
-  doc.text(bodyText3, margin, yPos);
-  yPos += 14;
+    // --- BODY PARAGRAPH 3 ---
+    const bodyText3 = `I request you to kindly consider my medical leave for the above-mentioned period.`;
+    doc.text(bodyText3, margin, yPos);
+    yPos += 14;
+  }
 
   // --- THANK YOU & SINCERELY ---
   doc.text('Thank you.', margin, yPos);
@@ -146,7 +161,7 @@ export const generateMedicalLeavePDF = (app: MedicalApplication): jsPDF => {
   // Column 2
   const col2X = margin + 95;
   doc.setFont('helvetica', 'bold'); doc.text('Doctor Name:', col2X, yPos + 14);
-  doc.setFont('helvetica', 'normal'); doc.text(`Dr. ${app.doctorName}`, col2X + 28, yPos + 14);
+  doc.setFont('helvetica', 'normal'); doc.text(formatDoctorName(app.doctorName), col2X + 28, yPos + 14);
 
   doc.setFont('helvetica', 'bold'); doc.text('Hospital/Clinic:', col2X, yPos + 20);
   doc.setFont('helvetica', 'normal'); doc.text(app.hospitalName, col2X + 28, yPos + 20);

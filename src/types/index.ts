@@ -23,6 +23,7 @@ export interface MedicalApplication {
   medicalProofUrl: string;
   cloudinaryPublicId: string;
   createdAt: any;
+  applicationLetter?: string;
 }
 
 export interface ApplicationFormData {

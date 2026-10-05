@@ -157,6 +157,7 @@ export const getStudentApplications = async (studentUid: string): Promise<Medica
           diseaseName: d.diseaseName,
           medicalProofUrl: d.medicalProofUrl,
           cloudinaryPublicId: d.cloudinaryPublicId,
+          applicationLetter: d.applicationLetter,
           createdAt: d.createdAt?.toDate ? d.createdAt.toDate().toISOString() : (d.createdAt || new Date().toISOString())
         });
       });
@@ -194,6 +195,7 @@ export const getAllMedicalApplicationsForAdmin = async (): Promise<MedicalApplic
           diseaseName: d.diseaseName,
           medicalProofUrl: d.medicalProofUrl,
           cloudinaryPublicId: d.cloudinaryPublicId,
+          applicationLetter: d.applicationLetter,
           createdAt: d.createdAt?.toDate ? d.createdAt.toDate().toISOString() : (d.createdAt || new Date().toISOString())
         });
       });

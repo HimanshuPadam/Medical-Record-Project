@@ -4,6 +4,7 @@ import { uploadToCloudinary, validateMedicalProofFile } from '../../config/cloud
 import { createMedicalApplication } from '../../services/firestoreService';
 import { downloadMedicalLeavePDF, printMedicalLeavePDF } from '../../services/pdfService';
 import { MedicalApplication } from '../../types';
+import { formatDoctorName } from '../../utils/formatters';
 import { 
   FileText, 
   Upload, 
@@ -126,7 +127,7 @@ export const MedicalLeaveForm: React.FC = () => {
         semester,
         medicalStartDate,
         medicalEndDate,
-        doctorName: doctorName.trim(),
+        doctorName: formatDoctorName(doctorName),
         hospitalName: hospitalName.trim(),
         diseaseName: diseaseName.trim(),
         medicalProofUrl: cloudinaryResult.url,

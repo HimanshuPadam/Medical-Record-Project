@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getStudentApplications } from '../../services/firestoreService';
 import { downloadMedicalLeavePDF, printMedicalLeavePDF } from '../../services/pdfService';
 import { MedicalApplication } from '../../types';
+import { formatDoctorName } from '../../utils/formatters';
 import { 
   PlusCircle, 
   FileText, 
@@ -166,8 +167,8 @@ export const StudentDashboard: React.FC = () => {
                         <User className="w-3.5 h-3.5 text-blue-600" />
                         <span>Consulting Doctor</span>
                       </span>
-                      <p className="font-semibold text-slate-800 truncate" title={app.doctorName}>
-                        Dr. {app.doctorName}
+                      <p className="font-semibold text-slate-800 truncate" title={formatDoctorName(app.doctorName)}>
+                        {formatDoctorName(app.doctorName)}
                       </p>
                     </div>
                   </div>
