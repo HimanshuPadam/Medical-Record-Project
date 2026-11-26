@@ -938,9 +938,8 @@ export const processDeanDecision = async (
     newStatus = 'dean_approved';
   }
 
-  const updateData: Partial<MedicalApplication> = {
+  const updateData: any = {
     status: newStatus,
-    isSpecialCase: Boolean(isSpecialCase),
     deanApproval: {
       decision,
       approvedByUid: deanInfo.uid,

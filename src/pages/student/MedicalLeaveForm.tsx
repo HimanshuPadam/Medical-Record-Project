@@ -429,7 +429,7 @@ export const MedicalLeaveForm: React.FC = () => {
                 onChange={(e) => setSemester(e.target.value)}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-900/20 focus:border-blue-900"
               >
-                {['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'].map((sem) => (
+                {['1', '2', '3', '4', '5', '6', '7', '8'].map((sem) => (
                   <option key={sem} value={sem}>
                     Semester {sem}
                   </option>
