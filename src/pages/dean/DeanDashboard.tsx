@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { getApplicationsForDean, processDeanDecision } from '../../services/firestoreService';
+import { getApplicationsForDean, processDeanDecision, calculateStudentSemesterConsumedDays } from '../../services/firestoreService';
 import { downloadMedicalLeavePDF } from '../../services/pdfService';
 import { MedicalApplication } from '../../types';
 import { getCanonicalDeanCategory, DeanCategory } from '../../utils/deanRouting';
@@ -18,6 +18,7 @@ import {
   Calendar,
   CheckSquare,
   Square,
+  ShieldCheck,
   X
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -86,24 +87,52 @@ export const DeanDashboard: React.FC = () => {
     (a.departmentName || a.department || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const getStudentRemainingQuota = (app: MedicalApplication): { alreadyConsumed: number; remainingQuota: number } => {
+    const studentApps = applications.filter(a => 
+      (a.studentUid === app.studentUid || a.registrationNumber === app.registrationNumber) &&
+      String(a.semester || '1').trim() === String(app.semester || '1').trim()
+    );
+    const alreadyConsumed = calculateStudentSemesterConsumedDays(studentApps, app.semester || '1', app.id);
+    const remainingQuota = Math.max(0, 15 - alreadyConsumed);
+    return { alreadyConsumed, remainingQuota };
+  };
+
   const openApprovalModal = (app: MedicalApplication) => {
     setApprovingApp(app);
+    const { remainingQuota } = getStudentRemainingQuota(app);
     const range = getDatesInRange(app.medicalStartDate, app.medicalEndDate);
-    setSelectedDates(range);
+    setSelectedDates(range.slice(0, remainingQuota));
     setApprovalRemarks('');
     setActionError(null);
   };
 
   const handleDateToggle = (dateStr: string) => {
-    setSelectedDates(prev =>
-      prev.includes(dateStr) ? prev.filter(d => d !== dateStr) : [...prev, dateStr].sort()
-    );
+    if (!approvingApp) return;
+    const { remainingQuota } = getStudentRemainingQuota(approvingApp);
+    setSelectedDates(prev => {
+      if (prev.includes(dateStr)) {
+        return prev.filter(d => d !== dateStr);
+      } else {
+        if (prev.length >= remainingQuota) {
+          setActionError(`Cannot select more than ${remainingQuota} day(s). Student has already used ${15 - remainingQuota} of the 15-day semester quota.`);
+          return prev;
+        }
+        setActionError(null);
+        return [...prev, dateStr].sort();
+      }
+    });
   };
 
   const handleSelectAllDates = () => {
     if (!approvingApp) return;
+    const { remainingQuota } = getStudentRemainingQuota(approvingApp);
     const range = getDatesInRange(approvingApp.medicalStartDate, approvingApp.medicalEndDate);
-    setSelectedDates(range);
+    setSelectedDates(range.slice(0, remainingQuota));
+    if (range.length > remainingQuota) {
+      setActionError(`Pre-selected the maximum available ${remainingQuota} day(s) allowed by the 15-day semester quota.`);
+    } else {
+      setActionError(null);
+    }
   };
 
   const handleClearAllDates = () => {
@@ -114,6 +143,12 @@ export const DeanDashboard: React.FC = () => {
     if (!approvingApp || !approvingApp.id) return;
     if (selectedDates.length === 0) {
       setActionError('Please select at least one day to approve for medical leave.');
+      return;
+    }
+
+    const { remainingQuota } = getStudentRemainingQuota(approvingApp);
+    if (selectedDates.length > remainingQuota) {
+      setActionError(`Cannot approve ${selectedDates.length} days. Maximum allowed for student this semester is ${remainingQuota} days.`);
       return;
     }
 
@@ -628,6 +663,37 @@ export const DeanDashboard: React.FC = () => {
                 </span>
               </div>
             </div>
+
+            {/* Semester Quota Status Banner */}
+            {(() => {
+              const { alreadyConsumed, remainingQuota } = getStudentRemainingQuota(approvingApp);
+              return (
+                <div className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                  remainingQuota === 0
+                    ? 'bg-rose-50 border-rose-200 text-rose-900'
+                    : remainingQuota <= 5
+                      ? 'bg-amber-50 border-amber-200 text-amber-900'
+                      : 'bg-blue-50/60 border-blue-200 text-blue-900'
+                }`}>
+                  <div className="flex items-center space-x-2">
+                    <ShieldCheck className="w-4 h-4 shrink-0 text-blue-900" />
+                    <div>
+                      <span className="font-bold block">
+                        Semester {approvingApp.semester || '1'} Medical Quota (Max 15 Days):
+                      </span>
+                      <span className="text-[11px] opacity-80">
+                        {alreadyConsumed} day(s) previously approved in this semester
+                      </span>
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <span className="font-bold text-xs bg-white px-2.5 py-1 rounded-md border border-current shadow-2xs">
+                      {remainingQuota} Day{remainingQuota === 1 ? '' : 's'} Remaining
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Selection Instruction & Quick Actions */}
             <div className="space-y-2">

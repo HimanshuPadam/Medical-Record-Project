@@ -26,6 +26,7 @@ export interface UserProfile {
   registrationNumber?: string;
   name?: string;
   email?: string;
+  password?: string;
   role: UserRole;
   departmentId?: string;
   departmentName?: string;

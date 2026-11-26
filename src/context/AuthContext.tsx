@@ -8,7 +8,10 @@ import {
   signOut as firebaseSignOut,
   onAuthStateChanged,
   inMemoryPersistence,
-  setPersistence 
+  setPersistence,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  updatePassword
 } from 'firebase/auth';
 import { auth, isLiveFirebaseConfigured } from '../config/firebase';
 import { 
@@ -65,6 +68,7 @@ interface AuthContextType {
   createHodAccount: (name: string, email: string, password: string, department: string) => Promise<UserProfile>;
   createDeanAccount: (name: string, email: string, password: string, deanCategory: DeanCategory) => Promise<UserProfile>;
   createStudentAccount: (student: StudentImportRow) => Promise<UserProfile>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -613,6 +617,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const changePassword = async (currentPassword: string, newPassword: string): Promise<void> => {
+    if (!currentPassword || !currentPassword.trim()) {
+      throw new Error('Current password is required.');
+    }
+    if (!newPassword || newPassword.length < 6) {
+      throw new Error('New password must be at least 6 characters long.');
+    }
+
+    if (isLiveFirebaseConfigured && auth.currentUser) {
+      const user = auth.currentUser;
+      const email = user.email;
+      if (!email) {
+        throw new Error('No user email associated with the active authentication session.');
+      }
+      try {
+        const credential = EmailAuthProvider.credential(email, currentPassword);
+        await reauthenticateWithCredential(user, credential);
+        await updatePassword(user, newPassword);
+      } catch (err: any) {
+        console.error('Firebase password change error:', err);
+        if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
+          throw new Error('The current password entered is incorrect.');
+        } else if (err.code === 'auth/weak-password') {
+          throw new Error('The new password is too weak. Please use at least 6 characters.');
+        } else if (err.code === 'auth/requires-recent-login') {
+          throw new Error('For security reasons, please log out and log back in before updating your password.');
+        }
+        throw new Error(err.message || 'Failed to update password in Firebase.');
+      }
+    } else {
+      // Mock auth environment
+      const mockUid = currentUser?.uid || userProfile?.uid;
+      if (mockUid) {
+        const mockUsers = getMockUsers();
+        const target = mockUsers[mockUid] || Object.values(mockUsers).find(u => u.uid === mockUid || u.registrationNumber === userProfile?.registrationNumber);
+        if (target) {
+          target.password = newPassword;
+          saveMockUser(target);
+        }
+      }
+    }
+  };
+
   const logout = async (): Promise<void> => {
     if (isLiveFirebaseConfigured) {
       await firebaseSignOut(auth);
@@ -634,6 +681,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         createHodAccount,
         createDeanAccount,
         createStudentAccount,
+        changePassword,
         logout
       }}
     >

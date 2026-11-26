@@ -1,11 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { LogOut, Shield, GraduationCap, Building2, Briefcase, UserCheck } from 'lucide-react';
+import { LogOut, Shield, GraduationCap, Building2, Briefcase, UserCheck, KeyRound } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
+import { ChangePasswordModal } from './ChangePasswordModal';
 
 export const Header: React.FC = () => {
   const { userProfile, logout } = useAuth();
   const navigate = useNavigate();
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
 
   const handleLogout = async () => {
     try {
@@ -90,6 +92,15 @@ export const Header: React.FC = () => {
             </div>
 
             <button
+              onClick={() => setIsPasswordModalOpen(true)}
+              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 hover:border-slate-600 text-xs font-medium transition-all cursor-pointer"
+              title="Change Account Password"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+              <span className="hidden sm:inline">Change Password</span>
+            </button>
+
+            <button
               onClick={handleLogout}
               className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-md bg-slate-800 hover:bg-rose-950/40 text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-800/50 text-xs font-medium transition-all cursor-pointer"
               title="Logout"
@@ -100,6 +111,12 @@ export const Header: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Change Password Modal */}
+      <ChangePasswordModal 
+        isOpen={isPasswordModalOpen} 
+        onClose={() => setIsPasswordModalOpen(false)} 
+      />
     </header>
   );
 };

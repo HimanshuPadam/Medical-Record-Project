@@ -703,6 +703,40 @@ export const getStudentApplications = async (studentUid: string): Promise<Medica
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 };
 
+export const calculateStudentSemesterConsumedDays = (
+  applications: MedicalApplication[],
+  semester: string,
+  excludeAppId?: string
+): number => {
+  const normSem = String(semester || '1').trim();
+  return applications
+    .filter(app => 
+      (!excludeAppId || app.id !== excludeAppId) &&
+      String(app.semester || '1').trim() === normSem &&
+      app.status === 'dean_approved'
+    )
+    .reduce((sum, app) => {
+      const dates = app.deanApproval?.approvedDates || app.approvedDates;
+      const daysCount = (dates && dates.length > 0)
+        ? dates.length
+        : (app.deanApproval?.totalDaysApproved || 0);
+      return sum + daysCount;
+    }, 0);
+};
+
+export const getStudentSemesterMedicalQuota = async (
+  studentUid: string,
+  semester: string
+): Promise<{ consumedDays: number; remainingDays: number; maxAllowed: number }> => {
+  const apps = await getStudentApplications(studentUid);
+  const consumed = calculateStudentSemesterConsumedDays(apps, semester);
+  return {
+    consumedDays: consumed,
+    remainingDays: Math.max(0, 15 - consumed),
+    maxAllowed: 15
+  };
+};
+
 export const getApplicationsForHod = async (hodUser: { uid: string; departmentId?: string; departmentName?: string; department?: string }): Promise<MedicalApplication[]> => {
   const canonicalDept = getCanonicalDepartment(hodUser.departmentId || hodUser.departmentName || hodUser.department || '');
   

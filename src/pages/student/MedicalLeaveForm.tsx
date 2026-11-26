@@ -7,6 +7,8 @@ import {
   resolveHodForDepartment, 
   getStoredDeanCategories,
   getActiveDeansMap,
+  getStudentApplications,
+  calculateStudentSemesterConsumedDays,
   ResolvedHodResult,
   DeanRoutingInfo
 } from '../../services/firestoreService';
@@ -65,6 +67,7 @@ export const MedicalLeaveForm: React.FC = () => {
   const [deansLoading, setDeansLoading] = useState(true);
   const [assignedHod, setAssignedHod] = useState<ResolvedHodResult | null>(null);
   const [assignedHodLoading, setAssignedHodLoading] = useState(true);
+  const [existingApps, setExistingApps] = useState<MedicalApplication[]>([]);
 
   // Status & Success state
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -114,7 +117,15 @@ export const MedicalLeaveForm: React.FC = () => {
         console.warn('Could not load Deans directory map:', err);
       })
       .finally(() => setDeansLoading(false));
-  }, [studentDepartment.departmentId]);
+
+    // 4. Load student's existing applications to display semester quota usage
+    const uid = currentUser?.uid || userProfile?.uid;
+    if (uid) {
+      getStudentApplications(uid)
+        .then(apps => setExistingApps(apps))
+        .catch(err => console.warn('Could not load student apps for quota:', err));
+    }
+  }, [studentDepartment.departmentId, currentUser?.uid, userProfile?.uid]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setError(null);
@@ -406,6 +417,25 @@ export const MedicalLeaveForm: React.FC = () => {
                   </option>
                 ))}
               </select>
+
+              {(() => {
+                const consumed = calculateStudentSemesterConsumedDays(existingApps, semester);
+                const remaining = Math.max(0, 15 - consumed);
+                return (
+                  <div className={`mt-2 p-2 rounded-lg border text-[11px] flex items-center justify-between ${
+                    remaining === 0 
+                      ? 'bg-rose-50 border-rose-200 text-rose-800' 
+                      : remaining <= 5
+                        ? 'bg-amber-50 border-amber-200 text-amber-900'
+                        : 'bg-blue-50/60 border-blue-200 text-blue-900'
+                  }`}>
+                    <span>Semester {semester} Quota: <strong>{consumed} of 15 Days</strong> used</span>
+                    <span className="font-bold bg-white px-1.5 py-0.5 rounded border border-current">
+                      {remaining} Days Left
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
