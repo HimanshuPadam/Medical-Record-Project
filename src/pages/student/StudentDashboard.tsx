@@ -19,7 +19,8 @@ import {
   AlertCircle,
   GraduationCap,
   ShieldCheck,
-  Activity
+  Activity,
+  Sparkles
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -185,6 +186,11 @@ export const StudentDashboard: React.FC = () => {
                 <div className="text-[11px] text-slate-600 mt-0.5 space-y-1">
                   <p>Approved by: <strong>{app.deanApproval?.approvedByName || 'Dean'}</strong> ({app.assignedDeanCategoryName || app.deanCategory})</p>
                   <p className="text-slate-400">Date: {new Date(app.deanApproval?.approvedAt || '').toLocaleDateString()}</p>
+                  {(app.isSpecialCase || app.deanApproval?.isSpecialCase) && (
+                    <p className="font-bold text-purple-900 bg-purple-50 px-2 py-0.5 rounded border border-purple-200 inline-block text-[10px]">
+                      ★ Granted under Dean Special Discretionary Powers (Special Case)
+                    </p>
+                  )}
                   {app.deanApproval?.reason && (
                     <p className="text-slate-600 italic mt-0.5">Dean Remarks: "{app.deanApproval.reason}"</p>
                   )}
@@ -199,11 +205,21 @@ export const StudentDashboard: React.FC = () => {
               )}
 
               {isDeanPending && (
-                <div className="text-[11px] text-amber-800 mt-1 space-y-0.5">
+                <div className="text-[11px] text-amber-800 mt-1 space-y-1">
                   <p className="font-semibold text-slate-900">
                     Selected Dean: <span className="text-amber-900 font-bold">{app.assignedDeanName ? `${app.assignedDeanName} (${app.assignedDeanCategoryName || app.deanCategory})` : (app.assignedDeanCategoryName || app.deanCategory || 'Dean of Faculty')}</span>
                   </p>
-                  <p className="text-slate-500">Forwarded for final medical leave approval</p>
+                  {app.isSpecialCase ? (
+                    <div className="p-2 bg-purple-50 border border-purple-200 rounded text-purple-950 text-[11px] space-y-0.5">
+                      <p className="font-bold flex items-center space-x-1 text-purple-900">
+                        <Sparkles className="w-3.5 h-3.5 text-purple-600 inline shrink-0" />
+                        <span>Special Case Medical Review</span>
+                      </p>
+                      <p>Standard 15-day quota is exhausted. This leave can be considered as a special leave only after approval by the Dean, which may take a few days to accept.</p>
+                    </div>
+                  ) : (
+                    <p className="text-slate-500">Forwarded for final medical leave approval</p>
+                  )}
                 </div>
               )}
             </div>
@@ -315,7 +331,7 @@ export const StudentDashboard: React.FC = () => {
               </div>
 
               {/* Semester Selector Pills */}
-              <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 sm:pb-0">
+              <div className="flex items-center space-x-1.5 overflow-x-auto py-1">
                 <span className="text-xs font-semibold text-slate-600 mr-1 shrink-0">Semester:</span>
                 {['1', '2', '3', '4', '5', '6', '7', '8'].map((sem) => {
                   const hasApps = applications.some(a => String(a.semester || '1').trim() === sem);
@@ -324,15 +340,20 @@ export const StudentDashboard: React.FC = () => {
                     <button
                       key={sem}
                       onClick={() => setSelectedSemester(sem)}
-                      className={`relative px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                      className={`inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                         isSelected
                           ? 'bg-blue-900 text-white shadow-sm'
                           : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
                       }`}
+                      title={hasApps ? `Semester ${sem} (Has applications)` : `Semester ${sem}`}
                     >
                       <span>Sem {sem}</span>
-                      {hasApps && !isSelected && (
-                        <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-500"></span>
+                      {hasApps && (
+                        <span 
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            isSelected ? 'bg-amber-400 ring-2 ring-blue-900' : 'bg-amber-500'
+                          }`}
+                        />
                       )}
                     </button>
                   );
@@ -491,9 +512,17 @@ export const StudentDashboard: React.FC = () => {
                 <div className="space-y-4">
                   <div className="flex justify-between items-start border-b border-slate-100 pb-3">
                     <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-blue-900 bg-blue-50 px-2.5 py-0.5 rounded border border-blue-100">
-                        {app.programme} • Sem {app.semester}
-                      </span>
+                      <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-blue-900 bg-blue-50 px-2.5 py-0.5 rounded border border-blue-100">
+                          {app.programme} • Sem {app.semester}
+                        </span>
+                        {(app.isSpecialCase || app.deanApproval?.isSpecialCase) && (
+                          <span className="text-[10px] font-bold text-purple-900 bg-purple-100 px-2 py-0.5 rounded border border-purple-300 flex items-center space-x-1">
+                            <Sparkles className="w-3 h-3 text-purple-600 inline shrink-0" />
+                            <span>Special Case Medical</span>
+                          </span>
+                        )}
+                      </div>
                       <h3 className="text-base font-bold font-serif text-slate-900 mt-1.5">
                         {app.diseaseName}
                       </h3>

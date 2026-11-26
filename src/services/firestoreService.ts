@@ -671,9 +671,11 @@ const mapDocToApplication = (docId: string, d: any): MedicalApplication => {
     deanApproval: d.deanApproval ? {
       ...d.deanApproval,
       approvedDates: d.deanApproval.approvedDates || d.approvedDates || [],
-      totalDaysApproved: d.deanApproval.totalDaysApproved || d.approvedDates?.length || (d.deanApproval.approvedDates ? d.deanApproval.approvedDates.length : undefined)
+      totalDaysApproved: d.deanApproval.totalDaysApproved || d.approvedDates?.length || (d.deanApproval.approvedDates ? d.deanApproval.approvedDates.length : undefined),
+      isSpecialCase: Boolean(d.deanApproval.isSpecialCase || d.isSpecialCase)
     } : { decision: null },
     approvedDates: d.approvedDates || d.deanApproval?.approvedDates || [],
+    isSpecialCase: Boolean(d.isSpecialCase || d.deanApproval?.isSpecialCase),
     createdAt: d.createdAt?.toDate ? d.createdAt.toDate().toISOString() : (d.createdAt || new Date().toISOString())
   };
 };
@@ -914,7 +916,8 @@ export const processDeanDecision = async (
   decision: 'approved' | 'rejected',
   deanInfo: { uid: string; name: string },
   reason?: string,
-  approvedDates?: string[]
+  approvedDates?: string[],
+  isSpecialCase?: boolean
 ): Promise<void> => {
   if (decision === 'rejected' && (!reason || !reason.trim())) {
     throw new Error('A non-empty rejection reason is required to reject an application.');
@@ -937,6 +940,7 @@ export const processDeanDecision = async (
 
   const updateData: Partial<MedicalApplication> = {
     status: newStatus,
+    isSpecialCase: Boolean(isSpecialCase),
     deanApproval: {
       decision,
       approvedByUid: deanInfo.uid,
@@ -944,7 +948,8 @@ export const processDeanDecision = async (
       approvedAt: timestamp,
       reason: reason ? reason.trim() : '',
       approvedDates: approvedDates || [],
-      totalDaysApproved: approvedDates ? approvedDates.length : 0
+      totalDaysApproved: approvedDates ? approvedDates.length : 0,
+      isSpecialCase: Boolean(isSpecialCase)
     }
   };
 

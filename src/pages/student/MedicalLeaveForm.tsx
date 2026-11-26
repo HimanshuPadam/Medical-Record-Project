@@ -36,7 +36,8 @@ import {
   UserCheck,
   Briefcase,
   Building2,
-  ShieldCheck
+  ShieldCheck,
+  Sparkles
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
@@ -210,10 +211,13 @@ export const MedicalLeaveForm: React.FC = () => {
       const chosenDean = deanCategories.find(c => c.deanCategoryId === selectedDeanCategoryId)
         || getCanonicalDeanCategory(selectedDeanCategoryId || studentDepartment.departmentId);
 
+      const consumedDays = calculateStudentSemesterConsumedDays(existingApps, semester);
+      const isSpecialCase = consumedDays >= 15;
+
       const createdApp = await createMedicalApplication({
         studentUid: effectiveUid,
         registrationNumber: registrationNumber.toUpperCase(),
-        studentName: studentName.trim(),
+        studentName: (studentName || userProfile?.name || 'Student Name').trim(),
         programme: programme.trim(),
         semester,
         departmentId: studentDepartment.departmentId,
@@ -231,7 +235,8 @@ export const MedicalLeaveForm: React.FC = () => {
         diseaseName: diseaseName.trim(),
         medicalProofUrl: cloudinaryResult.url,
         cloudinaryPublicId: cloudinaryResult.publicId,
-        status: 'hod_pending'
+        status: 'hod_pending',
+        isSpecialCase
       });
 
       // Step 3: Success state
@@ -270,6 +275,21 @@ export const MedicalLeaveForm: React.FC = () => {
             <p><strong>Selected Dean for Final Review:</strong> <span className="text-amber-900 font-bold">{submittedApp.assignedDeanName ? `${submittedApp.assignedDeanName} (${submittedApp.assignedDeanCategoryName || submittedApp.deanCategory})` : (submittedApp.assignedDeanCategoryName || submittedApp.deanCategory)}</span></p>
             <p className="text-amber-800 font-semibold pt-1">⏳ Status: hod_pending (Pending HOD Review)</p>
           </div>
+
+          {submittedApp.isSpecialCase && (
+            <div className="p-4 bg-purple-50 border border-purple-300 rounded-xl text-left space-y-1.5 max-w-md mx-auto text-xs text-purple-950">
+              <div className="flex items-center space-x-1.5 font-bold text-purple-900">
+                <Sparkles className="w-4 h-4 text-purple-600 shrink-0" />
+                <span>Special Case Medical Application:</span>
+              </div>
+              <p className="leading-relaxed">
+                Your standard 15-day semester medical quota has been exhausted. This application has been flagged for <strong>Special Case Discretionary Review by the Dean</strong>.
+              </p>
+              <p className="text-purple-800 font-semibold">
+                Your leave can be considered as a special leave only after approval by the Dean. This process may take a few extra days to accept.
+              </p>
+            </div>
+          )}
 
           {/* Action Buttons */}
           <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
@@ -352,15 +372,13 @@ export const MedicalLeaveForm: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                Student Full Name *
+                Student Full Name (Auto-filled from Profile)
               </label>
               <input
                 type="text"
-                required
-                value={studentName}
-                onChange={(e) => setStudentName(e.target.value)}
-                placeholder="e.g. Rahul Sharma"
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-900/20 focus:border-blue-900"
+                disabled
+                value={studentName || userProfile?.name || 'Student Name'}
+                className="w-full px-3 py-2 bg-slate-100 border border-slate-300 rounded-lg text-sm text-slate-700 font-semibold cursor-not-allowed"
               />
             </div>
 
@@ -422,17 +440,36 @@ export const MedicalLeaveForm: React.FC = () => {
                 const consumed = calculateStudentSemesterConsumedDays(existingApps, semester);
                 const remaining = Math.max(0, 15 - consumed);
                 return (
-                  <div className={`mt-2 p-2 rounded-lg border text-[11px] flex items-center justify-between ${
-                    remaining === 0 
-                      ? 'bg-rose-50 border-rose-200 text-rose-800' 
-                      : remaining <= 5
-                        ? 'bg-amber-50 border-amber-200 text-amber-900'
-                        : 'bg-blue-50/60 border-blue-200 text-blue-900'
-                  }`}>
-                    <span>Semester {semester} Quota: <strong>{consumed} of 15 Days</strong> used</span>
-                    <span className="font-bold bg-white px-1.5 py-0.5 rounded border border-current">
-                      {remaining} Days Left
-                    </span>
+                  <div className="space-y-2 mt-2">
+                    <div className={`p-2.5 rounded-lg border text-[11px] flex items-center justify-between ${
+                      remaining === 0 
+                        ? 'bg-purple-50 border-purple-200 text-purple-950 font-medium' 
+                        : remaining <= 5
+                          ? 'bg-amber-50 border-amber-200 text-amber-900'
+                          : 'bg-blue-50/60 border-blue-200 text-blue-900'
+                    }`}>
+                      <span>Semester {semester} Quota: <strong>{consumed} of 15 Days</strong> used</span>
+                      <span className={`font-bold px-2 py-0.5 rounded border ${
+                        remaining === 0 ? 'bg-purple-200 text-purple-900 border-purple-300' : 'bg-white border-current'
+                      }`}>
+                        {remaining === 0 ? 'Quota Reached (Special Case)' : `${remaining} Days Left`}
+                      </span>
+                    </div>
+
+                    {remaining === 0 && (
+                      <div className="p-3 bg-purple-50/80 border border-purple-200 rounded-lg text-xs text-purple-950 space-y-1">
+                        <div className="flex items-center space-x-1.5 font-bold text-purple-900">
+                          <Sparkles className="w-4 h-4 text-purple-600 shrink-0" />
+                          <span>Special Case Medical Notice:</span>
+                        </div>
+                        <p className="text-[11px] leading-relaxed text-purple-900">
+                          Because your 15-day semester quota is exhausted, this leave request will be routed as a <strong>Special Case Medical Leave</strong>.
+                        </p>
+                        <p className="text-[11px] font-semibold text-purple-800">
+                          ⚠️ It can be considered as a special leave only after approval by the Dean. So, this may take a few days to accept.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 );
               })()}

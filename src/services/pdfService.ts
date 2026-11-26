@@ -197,16 +197,23 @@ export const generateMedicalLeavePDF = (app: MedicalApplication): jsPDF => {
 
     doc.roundedRect(margin, yPos, contentWidth, sanctionBoxHeight, 2, 2, 'FD');
 
+    const isSpecialCaseApp = Boolean(app.isSpecialCase || app.deanApproval?.isSpecialCase);
+
     // Header Inside Sanction Box
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(6, 95, 70); // emerald-900
-    doc.text('OFFICIAL SANCTION & DAYS APPROVED BY DEAN', margin + 5, yPos + 6);
+    doc.setFontSize(8.5);
+    doc.setTextColor(isSpecialCaseApp ? 88 : 6, isSpecialCaseApp ? 28 : 95, isSpecialCaseApp ? 135 : 70);
+    const sanctionTitle = isSpecialCaseApp 
+      ? 'OFFICIAL SPECIAL CASE SANCTION (DEAN DISCRETIONARY APPROVAL)' 
+      : 'OFFICIAL SANCTION & DAYS APPROVED BY DEAN';
+    doc.text(sanctionTitle, margin + 5, yPos + 6);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(4, 120, 87); // emerald-700
-    const sanctionCountBadge = `Total: ${approvedCount} of 15 Max Semester Days Granted`;
+    doc.setFontSize(7.5);
+    doc.setTextColor(isSpecialCaseApp ? 107 : 4, isSpecialCaseApp ? 33 : 120, isSpecialCaseApp ? 168 : 87);
+    const sanctionCountBadge = isSpecialCaseApp 
+      ? `Special Case: ${approvedCount} Days Granted by Dean Discretion`
+      : `Total: ${approvedCount} of 15 Max Semester Days Granted`;
     doc.text(sanctionCountBadge, pageWidth - margin - 5, yPos + 6, { align: 'right' });
 
     // Authority info

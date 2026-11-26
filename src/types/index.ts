@@ -19,6 +19,7 @@ export interface ApprovalRecord {
   reason?: string | null;
   approvedDates?: string[]; // Array of YYYY-MM-DD dates granted by Dean
   totalDaysApproved?: number;
+  isSpecialCase?: boolean;
 }
 
 export interface UserProfile {
@@ -64,6 +65,7 @@ export interface MedicalApplication {
   approvedDates?: string[];
   hodApproval?: ApprovalRecord;
   deanApproval?: ApprovalRecord;
+  isSpecialCase?: boolean;
   createdAt: any;
   applicationLetter?: string;
 }

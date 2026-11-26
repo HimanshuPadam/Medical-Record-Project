@@ -19,6 +19,7 @@ import {
   CheckSquare,
   Square,
   ShieldCheck,
+  Sparkles,
   X
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -36,7 +37,7 @@ export const DeanDashboard: React.FC = () => {
   const [applications, setApplications] = useState<MedicalApplication[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'pending' | 'history'>('pending');
+  const [activeTab, setActiveTab] = useState<'pending' | 'special' | 'history'>('pending');
   const [searchTerm, setSearchTerm] = useState('');
   
   // Selected application for detail modal
@@ -76,17 +77,6 @@ export const DeanDashboard: React.FC = () => {
     }
   }, [userProfile]);
 
-  // Dean ONLY sees applications that have ALREADY been approved by HOD (status === 'dean_pending')
-  const pendingApps = applications.filter(a => a.status === 'dean_pending');
-  const processedApps = applications.filter(a => a.status === 'dean_approved' || a.status === 'dean_rejected');
-
-  const filteredApps = (activeTab === 'pending' ? pendingApps : processedApps).filter(a =>
-    a.registrationNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    a.studentName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    a.diseaseName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (a.departmentName || a.department || '').toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
   const getStudentRemainingQuota = (app: MedicalApplication): { alreadyConsumed: number; remainingQuota: number } => {
     const studentApps = applications.filter(a => 
       (a.studentUid === app.studentUid || a.registrationNumber === app.registrationNumber) &&
@@ -97,24 +87,56 @@ export const DeanDashboard: React.FC = () => {
     return { alreadyConsumed, remainingQuota };
   };
 
+  const isSpecialCaseApp = (app: MedicalApplication): boolean => {
+    if (app.isSpecialCase || app.deanApproval?.isSpecialCase) return true;
+    const { alreadyConsumed } = getStudentRemainingQuota(app);
+    return alreadyConsumed >= 15;
+  };
+
+  // Dean applications grouped by workflow and special cases
+  const pendingApps = applications.filter(a => a.status === 'dean_pending');
+  const specialCaseApps = pendingApps.filter(a => isSpecialCaseApp(a));
+  const standardPendingApps = pendingApps.filter(a => !isSpecialCaseApp(a));
+  const processedApps = applications.filter(a => a.status === 'dean_approved' || a.status === 'dean_rejected');
+
+  const currentTabApps = activeTab === 'pending'
+    ? standardPendingApps
+    : activeTab === 'special'
+      ? specialCaseApps
+      : processedApps;
+
+  const filteredApps = currentTabApps.filter(a =>
+    a.registrationNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    a.studentName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    a.diseaseName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (a.departmentName || a.department || '').toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
   const openApprovalModal = (app: MedicalApplication) => {
     setApprovingApp(app);
-    const { remainingQuota } = getStudentRemainingQuota(app);
+    const { alreadyConsumed, remainingQuota } = getStudentRemainingQuota(app);
+    const isSpecial = alreadyConsumed >= 15 || Boolean(app.isSpecialCase);
     const range = getDatesInRange(app.medicalStartDate, app.medicalEndDate);
-    setSelectedDates(range.slice(0, remainingQuota));
+    if (isSpecial) {
+      setSelectedDates(range);
+    } else {
+      setSelectedDates(range.slice(0, remainingQuota));
+    }
     setApprovalRemarks('');
     setActionError(null);
   };
 
   const handleDateToggle = (dateStr: string) => {
     if (!approvingApp) return;
-    const { remainingQuota } = getStudentRemainingQuota(approvingApp);
+    const { alreadyConsumed, remainingQuota } = getStudentRemainingQuota(approvingApp);
+    const isSpecial = alreadyConsumed >= 15 || Boolean(approvingApp.isSpecialCase);
+
     setSelectedDates(prev => {
       if (prev.includes(dateStr)) {
         return prev.filter(d => d !== dateStr);
       } else {
-        if (prev.length >= remainingQuota) {
-          setActionError(`Cannot select more than ${remainingQuota} day(s). Student has already used ${15 - remainingQuota} of the 15-day semester quota.`);
+        if (!isSpecial && prev.length >= remainingQuota) {
+          setActionError(`Cannot select more than ${remainingQuota} day(s). Student has already used ${alreadyConsumed} of the standard 15-day semester quota.`);
           return prev;
         }
         setActionError(null);
@@ -125,13 +147,20 @@ export const DeanDashboard: React.FC = () => {
 
   const handleSelectAllDates = () => {
     if (!approvingApp) return;
-    const { remainingQuota } = getStudentRemainingQuota(approvingApp);
+    const { alreadyConsumed, remainingQuota } = getStudentRemainingQuota(approvingApp);
+    const isSpecial = alreadyConsumed >= 15 || Boolean(approvingApp.isSpecialCase);
     const range = getDatesInRange(approvingApp.medicalStartDate, approvingApp.medicalEndDate);
-    setSelectedDates(range.slice(0, remainingQuota));
-    if (range.length > remainingQuota) {
-      setActionError(`Pre-selected the maximum available ${remainingQuota} day(s) allowed by the 15-day semester quota.`);
-    } else {
+
+    if (isSpecial) {
+      setSelectedDates(range);
       setActionError(null);
+    } else {
+      setSelectedDates(range.slice(0, remainingQuota));
+      if (range.length > remainingQuota) {
+        setActionError(`Pre-selected the maximum available ${remainingQuota} day(s) allowed by the 15-day semester quota.`);
+      } else {
+        setActionError(null);
+      }
     }
   };
 
@@ -146,8 +175,10 @@ export const DeanDashboard: React.FC = () => {
       return;
     }
 
-    const { remainingQuota } = getStudentRemainingQuota(approvingApp);
-    if (selectedDates.length > remainingQuota) {
+    const { alreadyConsumed, remainingQuota } = getStudentRemainingQuota(approvingApp);
+    const isSpecial = alreadyConsumed >= 15 || Boolean(approvingApp.isSpecialCase);
+
+    if (!isSpecial && selectedDates.length > remainingQuota) {
       setActionError(`Cannot approve ${selectedDates.length} days. Maximum allowed for student this semester is ${remainingQuota} days.`);
       return;
     }
@@ -162,7 +193,8 @@ export const DeanDashboard: React.FC = () => {
         'approved',
         { uid: deanUid, name: deanName },
         approvalRemarks.trim(),
-        selectedDates
+        selectedDates,
+        isSpecial
       );
 
       setApprovingApp(null);
@@ -230,7 +262,7 @@ export const DeanDashboard: React.FC = () => {
 
       {/* Controls Bar */}
       <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => { setActiveTab('pending'); setSelectedApp(null); }}
             className={`px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center space-x-2 ${
@@ -240,7 +272,19 @@ export const DeanDashboard: React.FC = () => {
             }`}
           >
             <Clock className="w-3.5 h-3.5 text-amber-400" />
-            <span>Awaiting Dean Approval ({pendingApps.length})</span>
+            <span>Awaiting Dean Approval ({standardPendingApps.length})</span>
+          </button>
+
+          <button
+            onClick={() => { setActiveTab('special'); setSelectedApp(null); }}
+            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center space-x-2 ${
+              activeTab === 'special'
+                ? 'bg-purple-900 text-white shadow'
+                : 'bg-purple-50 text-purple-900 hover:bg-purple-100 border border-purple-200'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+            <span>Special Case Medicals ({specialCaseApps.length})</span>
           </button>
 
           <button
@@ -664,16 +708,35 @@ export const DeanDashboard: React.FC = () => {
               </div>
             </div>
 
-            {/* Semester Quota Status Banner */}
+            {/* Semester Quota Status & Special Case Banner */}
             {(() => {
               const { alreadyConsumed, remainingQuota } = getStudentRemainingQuota(approvingApp);
+              const isSpecial = alreadyConsumed >= 15 || Boolean(approvingApp.isSpecialCase);
+
+              if (isSpecial) {
+                return (
+                  <div className="p-4 bg-purple-50 border border-purple-300 rounded-xl space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-purple-950 flex items-center space-x-1.5">
+                        <Sparkles className="w-4 h-4 text-purple-700 shrink-0" />
+                        <span>Special Case Medical Request (Quota Full: {alreadyConsumed}/15 Days Used)</span>
+                      </span>
+                      <span className="text-[10px] font-bold text-purple-900 bg-purple-200/80 px-2.5 py-0.5 rounded-full border border-purple-300">
+                        Dean Discretionary Review
+                      </span>
+                    </div>
+                    <p className="text-purple-900 leading-relaxed">
+                      This student has reached their standard 15-day semester quota for Semester {approvingApp.semester || '1'}. As Faculty Dean, you may exercise discretionary authority to select and grant medical leave days for this special case.
+                    </p>
+                  </div>
+                );
+              }
+
               return (
                 <div className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
-                  remainingQuota === 0
-                    ? 'bg-rose-50 border-rose-200 text-rose-900'
-                    : remainingQuota <= 5
-                      ? 'bg-amber-50 border-amber-200 text-amber-900'
-                      : 'bg-blue-50/60 border-blue-200 text-blue-900'
+                  remainingQuota <= 5
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-blue-50/60 border-blue-200 text-blue-900'
                 }`}>
                   <div className="flex items-center space-x-2">
                     <ShieldCheck className="w-4 h-4 shrink-0 text-blue-900" />
@@ -796,14 +859,22 @@ export const DeanDashboard: React.FC = () => {
                 type="button"
                 onClick={handleConfirmApproval}
                 disabled={selectedDates.length === 0 || processingId === approvingApp.id}
-                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow hover:shadow-lg transition-all cursor-pointer flex items-center space-x-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                className={`px-5 py-2 rounded-xl font-bold text-xs shadow hover:shadow-lg transition-all cursor-pointer flex items-center space-x-1.5 disabled:opacity-50 disabled:cursor-not-allowed ${
+                  (approvingApp.isSpecialCase || getStudentRemainingQuota(approvingApp).alreadyConsumed >= 15)
+                    ? 'bg-purple-700 hover:bg-purple-600 text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                }`}
               >
                 {processingId === approvingApp.id ? (
                   <span>Processing Approval...</span>
                 ) : (
                   <>
                     <CheckCircle2 className="w-4 h-4 text-white" />
-                    <span>Confirm Approval ({selectedDates.length} Days)</span>
+                    <span>
+                      {(approvingApp.isSpecialCase || getStudentRemainingQuota(approvingApp).alreadyConsumed >= 15)
+                        ? `Confirm Special Case Approval (${selectedDates.length} Days)`
+                        : `Confirm Approval (${selectedDates.length} Days)`}
+                    </span>
                   </>
                 )}
               </button>

@@ -154,7 +154,7 @@ service cloud.firestore {
       return isDean() &&
              matchesDeanCategory &&
              resource.data.status == "dean_pending" &&
-             affected.hasOnly(["status", "deanApproval", "approvedDates"]) &&
+             affected.hasOnly(["status", "deanApproval", "approvedDates", "isSpecialCase"]) &&
              ("deanApproval" in request.resource.data) &&
              validDecision &&
              validUid &&
