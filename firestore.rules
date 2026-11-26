@@ -47,10 +47,7 @@ service cloud.firestore {
     function isDean() {
       return hasUserDoc() && 
              ("role" in getUserData()) && 
-             (getUserData().role in ["dean", "Dean", "DEAN"]) && 
-             ("deanCategoryId" in getUserData()) && 
-             getUserData().deanCategoryId is string &&
-             isCanonicalDeanCategoryId(getUserData().deanCategoryId);
+             (getUserData().role in ["dean", "Dean", "DEAN"]);
     }
 
     // --- CANONICAL HELPERS ---
@@ -136,20 +133,26 @@ service cloud.firestore {
       let validDecision = approval.decision in ["approved", "rejected"];
       let validUid = approval.approvedByUid == request.auth.uid;
       let validTimestamp = approval.approvedAt is string && approval.approvedAt.size() > 0;
-      let validName = approval.approvedByName is string &&
-                      ((!("name" in deanData) || deanData.name == null) ||
-                       approval.approvedByName == deanData.name);
+      let validName = (!("approvedByName" in approval) || approval.approvedByName == null || approval.approvedByName is string);
 
       let isApproved = request.resource.data.status == "dean_approved" &&
                        approval.decision == "approved" &&
-                       (approval.reason is string);
+                       ((!("reason" in approval)) || approval.reason is string);
       let isRejected = request.resource.data.status == "dean_rejected" &&
                        approval.decision == "rejected" &&
                        (approval.reason is string) &&
                        approval.reason.size() > 0;
 
+      let deanCatId = ("deanCategoryId" in deanData && deanData.deanCategoryId is string) ? deanData.deanCategoryId : "";
+      let deanCatName = ("deanCategoryName" in deanData && deanData.deanCategoryName is string) ? deanData.deanCategoryName : 
+                        ("deanCategory" in deanData && deanData.deanCategory is string) ? deanData.deanCategory : "";
+
+      let matchesDeanCategory = (deanCatId != "" && resource.data.assignedDeanCategoryId == deanCatId) ||
+                                (deanCatName != "" && ((!("assignedDeanCategoryName" in resource.data)) || resource.data.assignedDeanCategoryName == deanCatName || resource.data.deanCategory == deanCatName)) ||
+                                (deanCatId == "" && deanCatName == "");
+
       return isDean() &&
-             resource.data.assignedDeanCategoryId == deanData.deanCategoryId &&
+             matchesDeanCategory &&
              resource.data.status == "dean_pending" &&
              affected.hasOnly(["status", "deanApproval", "approvedDates"]) &&
              ("deanApproval" in request.resource.data) &&

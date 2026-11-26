@@ -910,9 +910,8 @@ export const processDeanDecision = async (
       approvedAt: timestamp,
       reason: reason ? reason.trim() : '',
       approvedDates: approvedDates || [],
-      totalDaysApproved: approvedDates ? approvedDates.length : undefined
-    },
-    ...(decision === 'approved' && approvedDates ? { approvedDates } : {})
+      totalDaysApproved: approvedDates ? approvedDates.length : 0
+    }
   };
 
   await updateMedicalApplicationInFirestore(id, updateData);
