@@ -169,6 +169,12 @@ export const generateMedicalLeavePDF = (app: MedicalApplication): jsPDF => {
   doc.setFont('helvetica', 'bold'); doc.text('Proof Status:', col2X, yPos + 26);
   doc.setFont('helvetica', 'normal'); doc.text('Uploaded to Cloudinary', col2X + 28, yPos + 26);
 
+  if (app.deanApproval?.decision === 'approved') {
+    const count = (app.deanApproval?.approvedDates || app.approvedDates || []).length;
+    doc.setFont('helvetica', 'bold'); doc.text('Dean Approval:', col2X, yPos + 32);
+    doc.setFont('helvetica', 'normal'); doc.text(`Granted (${count > 0 ? count + ' Days' : 'Full Period'})`, col2X + 28, yPos + 32);
+  }
+
   yPos += 46;
 
   // --- INSTRUCTION FOOTER FOR OFFLINE SUBMISSION ---

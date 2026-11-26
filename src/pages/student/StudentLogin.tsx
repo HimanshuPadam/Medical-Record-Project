@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { GraduationCap, Lock, LogIn, AlertCircle, Shield } from 'lucide-react';
+import { GraduationCap, Lock, LogIn, AlertCircle, Shield, Eye, EyeOff } from 'lucide-react';
 
 export const StudentLogin: React.FC = () => {
   const [registrationNumber, setRegistrationNumber] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -98,13 +99,21 @@ export const StudentLogin: React.FC = () => {
                 </div>
                 <input
                   id="password"
-                  type="password"
+                  type={showPassword ? "text" : "password"}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-900/20 focus:border-blue-900 transition-colors"
+                  className="w-full pl-9 pr-10 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-900/20 focus:border-blue-900 transition-colors"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 
@@ -128,11 +137,10 @@ export const StudentLogin: React.FC = () => {
           </form>
 
           <div className="pt-4 border-t border-slate-100 flex flex-col space-y-3 text-center text-xs">
-            <p className="text-slate-600">
-              Don't have a medical portal account yet?{' '}
-              <Link to="/student/register" className="font-semibold text-blue-900 hover:underline">
-                Create Account
-              </Link>
+            <p className="text-slate-500">
+              Student accounts are provisioned by DAV University Administration.
+              <br />
+              <span className="text-slate-400 text-[11px]">Contact your Department Coordinator if you need login assistance.</span>
             </p>
             
             <div className="pt-2">

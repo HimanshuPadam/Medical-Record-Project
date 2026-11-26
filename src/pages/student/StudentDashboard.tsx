@@ -2,8 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { getStudentApplications } from '../../services/firestoreService';
 import { downloadMedicalLeavePDF, printMedicalLeavePDF } from '../../services/pdfService';
-import { MedicalApplication } from '../../types';
-import { formatDoctorName } from '../../utils/formatters';
+import { MedicalApplication, ApplicationWorkflowStatus } from '../../types';
+import { formatDoctorName, formatDisplayDate } from '../../utils/formatters';
 import { 
   PlusCircle, 
   FileText, 
@@ -14,7 +14,9 @@ import {
   User, 
   Building2, 
   Clock, 
-  Info,
+  CheckCircle2,
+  XCircle,
+  AlertCircle,
   GraduationCap
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -23,27 +25,259 @@ export const StudentDashboard: React.FC = () => {
   const { userProfile, currentUser } = useAuth();
   const [applications, setApplications] = useState<MedicalApplication[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
 
   const regNo = userProfile?.registrationNumber || '2026CSE001';
   const studentUid = currentUser?.uid || userProfile?.uid || '';
 
-  useEffect(() => {
-    const fetchApps = async () => {
-      setLoading(true);
-      try {
-        if (studentUid) {
-          const data = await getStudentApplications(studentUid);
-          setApplications(data);
-        }
-      } catch (err) {
-        console.error('Error fetching student applications:', err);
-      } finally {
-        setLoading(false);
+  const fetchApps = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      if (studentUid) {
+        const data = await getStudentApplications(studentUid);
+        setApplications(data);
       }
-    };
+    } catch (err: any) {
+      console.error('Error fetching student applications:', err);
+      setError(err.message || 'Failed to load medical leave applications.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
+  useEffect(() => {
     fetchApps();
   }, [studentUid]);
+
+  const renderTimeline = (app: MedicalApplication) => {
+    const status: ApplicationWorkflowStatus = app.status || 'hod_pending';
+    const submittedDateStr = new Date(app.createdAt).toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+
+    const isHodApproved = status === 'dean_pending' || status === 'dean_approved' || status === 'dean_rejected';
+    const isHodRejected = status === 'hod_rejected';
+    const isHodPending = status === 'submitted' || status === 'hod_pending';
+
+    const isDeanApproved = status === 'dean_approved';
+    const isDeanRejected = status === 'dean_rejected';
+    const isDeanPending = status === 'dean_pending';
+
+    return (
+      <div className="bg-slate-50 p-4 sm:p-5 rounded-xl border border-slate-200 space-y-4 text-xs">
+        <div className="flex justify-between items-center border-b border-slate-200 pb-2">
+          <span className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
+            Approval Workflow Timeline
+          </span>
+          <span className="font-mono text-[10px] text-slate-400">ID: {app.id || 'ML-APP'}</span>
+        </div>
+
+        {/* STEPPER CONTAINER */}
+        <div className="space-y-4">
+          
+          {/* STEP 1: Application Submitted */}
+          <div className="flex items-start space-x-3">
+            <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold shrink-0 mt-0.5">
+              ✓
+            </div>
+            <div>
+              <p className="font-bold text-slate-900">Application Submitted</p>
+              <p className="text-[11px] text-slate-500">{submittedDateStr}</p>
+            </div>
+          </div>
+
+          {/* STEP 2: HOD / Coordinator Review */}
+          <div className="flex items-start space-x-3">
+            {isHodApproved && (
+              <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold shrink-0 mt-0.5">
+                ✓
+              </div>
+            )}
+            {isHodRejected && (
+              <div className="w-6 h-6 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center font-bold shrink-0 mt-0.5">
+                ✕
+              </div>
+            )}
+            {isHodPending && (
+              <div className="w-6 h-6 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center font-bold shrink-0 mt-0.5 animate-pulse">
+                ⏳
+              </div>
+            )}
+
+            <div>
+              <p className="font-bold text-slate-900">
+                HOD / Coordinator Review
+                {isHodApproved && <span className="text-emerald-700 ml-1.5 font-normal">(Approved)</span>}
+                {isHodRejected && <span className="text-rose-700 ml-1.5 font-normal">(Rejected)</span>}
+                {isHodPending && <span className="text-amber-700 ml-1.5 font-normal">(Pending)</span>}
+              </p>
+
+              {isHodApproved && (
+                <div className="text-[11px] text-slate-600 mt-0.5">
+                  <p>Approved by: <strong>{app.hodApproval?.approvedByName || 'HOD'}</strong> ({app.department})</p>
+                  <p className="text-slate-400">Date: {new Date(app.hodApproval?.approvedAt || '').toLocaleDateString()}</p>
+                </div>
+              )}
+
+              {isHodRejected && (
+                <div className="text-[11px] text-rose-800 bg-rose-50 p-2 rounded border border-rose-200 mt-1 space-y-0.5">
+                  <p className="font-bold">Reason for Rejection:</p>
+                  <p>{app.hodApproval?.reason || 'Medical proof does not meet requirements.'}</p>
+                </div>
+              )}
+
+              {isHodPending && (
+                <div className="text-[11px] text-amber-800 mt-1 space-y-0.5">
+                  <p className="font-semibold text-slate-900">
+                    Assigned HOD: <span className="text-blue-900 font-bold">{app.assignedHodName || `HOD (${app.departmentName || app.department})`}</span>
+                  </p>
+                  <p className="text-slate-500">Awaiting department verification and approval</p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* STEP 3: Dean Review */}
+          <div className="flex items-start space-x-3">
+            {isDeanApproved && (
+              <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold shrink-0 mt-0.5">
+                ✓
+              </div>
+            )}
+            {isDeanRejected && (
+              <div className="w-6 h-6 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center font-bold shrink-0 mt-0.5">
+                ✕
+              </div>
+            )}
+            {isDeanPending && (
+              <div className="w-6 h-6 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center font-bold shrink-0 mt-0.5 animate-pulse">
+                ⏳
+              </div>
+            )}
+            {(isHodPending || isHodRejected) && (
+              <div className="w-6 h-6 rounded-full bg-slate-200 text-slate-400 flex items-center justify-center font-bold shrink-0 mt-0.5">
+                ○
+              </div>
+            )}
+
+            <div>
+              <p className="font-bold text-slate-900">
+                Dean Review
+                {isDeanApproved && <span className="text-emerald-700 ml-1.5 font-normal">(Approved)</span>}
+                {isDeanRejected && <span className="text-rose-700 ml-1.5 font-normal">(Rejected)</span>}
+                {isDeanPending && <span className="text-amber-700 ml-1.5 font-normal">(Pending)</span>}
+                {isHodRejected && <span className="text-slate-400 ml-1.5 font-normal">(Not Required)</span>}
+                {isHodPending && <span className="text-slate-400 ml-1.5 font-normal">(Waiting for HOD)</span>}
+              </p>
+
+              {isDeanApproved && (
+                <div className="text-[11px] text-slate-600 mt-0.5 space-y-1.5">
+                  <p>Approved by: <strong>{app.deanApproval?.approvedByName || 'Dean'}</strong> ({app.assignedDeanCategoryName || app.deanCategory})</p>
+                  <p className="text-slate-400">Date: {new Date(app.deanApproval?.approvedAt || '').toLocaleDateString()}</p>
+
+                  {/* Display which particular days Dean selected */}
+                  {((app.deanApproval?.approvedDates && app.deanApproval.approvedDates.length > 0) || (app.approvedDates && app.approvedDates.length > 0)) && (
+                    <div className="mt-2 p-2.5 bg-emerald-50 rounded-lg border border-emerald-200 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-emerald-950 text-xs flex items-center space-x-1">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 inline" />
+                          <span>Particular Days Selected & Approved by Dean:</span>
+                        </span>
+                        <span className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-300">
+                          {(app.deanApproval?.approvedDates || app.approvedDates || []).length} Days Granted
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {(app.deanApproval?.approvedDates || app.approvedDates || []).map((date) => (
+                          <span
+                            key={date}
+                            className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-white text-emerald-900 border border-emerald-300 shadow-2xs"
+                          >
+                            {formatDisplayDate(date)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {app.deanApproval?.reason && (
+                    <p className="text-slate-600 italic mt-1">Dean Remarks: "{app.deanApproval.reason}"</p>
+                  )}
+                </div>
+              )}
+
+              {isDeanRejected && (
+                <div className="text-[11px] text-rose-800 bg-rose-50 p-2 rounded border border-rose-200 mt-1 space-y-0.5">
+                  <p className="font-bold">Reason for Rejection:</p>
+                  <p>{app.deanApproval?.reason || 'Medical leave cannot be granted for the submitted dates.'}</p>
+                </div>
+              )}
+
+              {isDeanPending && (
+                <div className="text-[11px] text-amber-800 mt-1 space-y-0.5">
+                  <p className="font-semibold text-slate-900">
+                    Selected Dean: <span className="text-amber-900 font-bold">{app.assignedDeanName ? `${app.assignedDeanName} (${app.assignedDeanCategoryName || app.deanCategory})` : (app.assignedDeanCategoryName || app.deanCategory || 'Dean of Faculty')}</span>
+                  </p>
+                  <p className="text-slate-500">Forwarded for final medical leave approval</p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* STEP 4: Final Decision */}
+          <div className="flex items-start space-x-3">
+            {isDeanApproved && (
+              <div className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold shrink-0 mt-0.5 shadow">
+                ✓
+              </div>
+            )}
+            {(isHodRejected || isDeanRejected) && (
+              <div className="w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center font-bold shrink-0 mt-0.5 shadow">
+                ✕
+              </div>
+            )}
+            {!isDeanApproved && !isHodRejected && !isDeanRejected && (
+              <div className="w-6 h-6 rounded-full bg-slate-200 text-slate-400 flex items-center justify-center font-bold shrink-0 mt-0.5">
+                ○
+              </div>
+            )}
+
+            <div>
+              <p className="font-bold text-slate-900">
+                Final Decision
+              </p>
+              {isDeanApproved && (
+                <div className="mt-0.5 space-y-1">
+                  <span className="inline-block font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300">
+                    Medical Leave Granted {(app.deanApproval?.approvedDates || app.approvedDates)?.length ? `(${(app.deanApproval?.approvedDates || app.approvedDates)?.length} Days)` : ''}
+                  </span>
+                </div>
+              )}
+              {isHodRejected && (
+                <span className="inline-block mt-0.5 font-bold text-rose-800 bg-rose-100 px-2 py-0.5 rounded border border-rose-300">
+                  Application Rejected by HOD
+                </span>
+              )}
+              {isDeanRejected && (
+                <span className="inline-block mt-0.5 font-bold text-rose-800 bg-rose-100 px-2 py-0.5 rounded border border-rose-300">
+                  Application Rejected by Dean
+                </span>
+              )}
+              {!isDeanApproved && !isHodRejected && !isDeanRejected && (
+                <p className="text-[11px] text-slate-500 font-medium">In Progress</p>
+              )}
+            </div>
+          </div>
+
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
@@ -58,7 +292,7 @@ export const StudentDashboard: React.FC = () => {
             Welcome, Reg. No: <span className="text-amber-400 font-mono">{regNo}</span>
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-            DAV University Medical Leave Portal • Fill out medical leave forms, upload doctor proofs, download formal A4 PDF applications, and print them for physical submission.
+            DAV University Digital Approval Portal • Submit medical leave forms, upload doctor proofs, track digital HOD & Dean workflow progress, and download official PDF applications.
           </p>
         </div>
 
@@ -69,17 +303,6 @@ export const StudentDashboard: React.FC = () => {
           <PlusCircle className="w-5 h-5 text-slate-950" />
           <span>Apply For Medical Leave</span>
         </Link>
-      </div>
-
-      {/* Notice Banner */}
-      <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-950 flex items-start space-x-3">
-        <Info className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-        <div>
-          <p className="font-semibold text-amber-900">Offline Approval Notice</p>
-          <p className="mt-0.5 text-amber-900/90 leading-relaxed">
-            DAV University handles medical leave approval offline. After submitting your application online and downloading the generated PDF, please print it out and physically hand over the hard copy along with original medical receipts/prescriptions to the Academic Affairs Office.
-          </p>
-        </div>
       </div>
 
       {/* Applications Section */}
@@ -101,6 +324,21 @@ export const StudentDashboard: React.FC = () => {
             <span>+ New Application</span>
           </Link>
         </div>
+
+        {error && (
+          <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between shadow-sm">
+            <div className="flex items-center space-x-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{error}</span>
+            </div>
+            <button
+              onClick={() => fetchApps()}
+              className="text-xs font-semibold text-rose-900 underline hover:no-underline cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         {loading ? (
           <div className="bg-white rounded-xl p-8 border border-slate-200 text-center space-y-3">
@@ -133,9 +371,9 @@ export const StudentDashboard: React.FC = () => {
             {applications.map((app) => (
               <div 
                 key={app.id} 
-                className="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-all p-6 space-y-4 flex flex-col justify-between"
+                className="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-all p-6 space-y-5 flex flex-col justify-between"
               >
-                <div className="space-y-3">
+                <div className="space-y-4">
                   <div className="flex justify-between items-start border-b border-slate-100 pb-3">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-blue-900 bg-blue-50 px-2.5 py-0.5 rounded border border-blue-100">
@@ -160,6 +398,11 @@ export const StudentDashboard: React.FC = () => {
                       <p className="font-semibold text-slate-800">
                         {app.medicalStartDate} to {app.medicalEndDate}
                       </p>
+                      {app.status === 'dean_approved' && (app.deanApproval?.approvedDates || app.approvedDates) && (
+                        <span className="inline-block text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                          Dean Approved: {(app.deanApproval?.approvedDates || app.approvedDates)?.length} Days
+                        </span>
+                      )}
                     </div>
 
                     <div className="space-y-1">
@@ -173,15 +416,8 @@ export const StudentDashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="text-xs space-y-1 pt-1">
-                    <span className="text-[11px] text-slate-400 flex items-center space-x-1">
-                      <Building2 className="w-3.5 h-3.5 text-slate-500" />
-                      <span>Hospital / Clinic</span>
-                    </span>
-                    <p className="font-medium text-slate-700">
-                      {app.hospitalName}
-                    </p>
-                  </div>
+                  {/* VISUAL STEPPER TIMELINE */}
+                  {renderTimeline(app)}
                 </div>
 
                 {/* Card Actions */}

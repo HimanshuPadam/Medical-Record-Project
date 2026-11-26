@@ -5,14 +5,17 @@ import { Header } from './components/Header';
 import { Footer } from './components/Footer';
 import { ProtectedRoute } from './components/ProtectedRoute';
 
-// Pages
+// Student Pages
 import { StudentLogin } from './pages/student/StudentLogin';
 import { StudentRegister } from './pages/student/StudentRegister';
 import { StudentDashboard } from './pages/student/StudentDashboard';
 import { MedicalLeaveForm } from './pages/student/MedicalLeaveForm';
 
+// Administrative Pages
 import { AdminLogin } from './pages/admin/AdminLogin';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
+import { HodDashboard } from './pages/hod/HodDashboard';
+import { DeanDashboard } from './pages/dean/DeanDashboard';
 
 const AppRoutes: React.FC = () => {
   const { userProfile, loading } = useAuth();
@@ -40,6 +43,10 @@ const AppRoutes: React.FC = () => {
               userProfile ? (
                 userProfile.role === 'admin' ? (
                   <Navigate to="/admin/dashboard" replace />
+                ) : userProfile.role === 'hod' ? (
+                  <Navigate to="/hod/dashboard" replace />
+                ) : userProfile.role === 'dean' ? (
+                  <Navigate to="/dean/dashboard" replace />
                 ) : (
                   <Navigate to="/student/dashboard" replace />
                 )
@@ -71,13 +78,29 @@ const AppRoutes: React.FC = () => {
             } 
           />
 
-          {/* Admin Routes */}
+          {/* Administrative Routes */}
           <Route path="/admin/login" element={<AdminLogin />} />
           <Route 
             path="/admin/dashboard" 
             element={
               <ProtectedRoute allowedRole="admin">
                 <AdminDashboard />
+              </ProtectedRoute>
+            } 
+          />
+          <Route 
+            path="/hod/dashboard" 
+            element={
+              <ProtectedRoute allowedRole="hod">
+                <HodDashboard />
+              </ProtectedRoute>
+            } 
+          />
+          <Route 
+            path="/dean/dashboard" 
+            element={
+              <ProtectedRoute allowedRole="dean">
+                <DeanDashboard />
               </ProtectedRoute>
             } 
           />

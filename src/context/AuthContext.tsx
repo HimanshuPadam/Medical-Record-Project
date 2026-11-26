@@ -1,25 +1,70 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { initializeApp, getApps } from 'firebase/app';
 import { 
   User, 
+  getAuth,
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
   signOut as firebaseSignOut,
-  onAuthStateChanged 
+  onAuthStateChanged,
+  inMemoryPersistence,
+  setPersistence 
 } from 'firebase/auth';
 import { auth, isLiveFirebaseConfigured } from '../config/firebase';
 import { 
   createUserProfileInFirestore, 
-  getUserProfileFromFirestore 
+  getUserProfileFromFirestore,
+  getMockUsers,
+  saveMockUser
 } from '../services/firestoreService';
-import { UserProfile, UserRole } from '../types';
+import { UserProfile } from '../types';
+import { 
+  DeanCategory, 
+  getCanonicalDepartment, 
+  getCanonicalDeanCategory 
+} from '../utils/deanRouting';
+
+let secondaryAuthInstance: any = null;
+
+const getSecondaryAuth = async () => {
+  if (secondaryAuthInstance) {
+    return secondaryAuthInstance;
+  }
+  const secondaryApps = getApps().filter(app => app.name === 'SecondaryAuthApp');
+  const secondaryApp = secondaryApps.length > 0 
+    ? secondaryApps[0] 
+    : initializeApp(auth.app.options, 'SecondaryAuthApp');
+  const secAuth = getAuth(secondaryApp);
+  try {
+    await setPersistence(secAuth, inMemoryPersistence);
+  } catch (err) {
+    if (import.meta.env.DEV) {
+      console.warn('[ADMIN_PROVISIONING] Could not set inMemoryPersistence on secondaryAuth:', err);
+    }
+  }
+  secondaryAuthInstance = secAuth;
+  return secAuth;
+};
+
+export interface StudentImportRow {
+  registrationNumber: string;
+  name: string;
+  programme: string;
+  semester: string;
+  department: string;
+  password?: string;
+}
 
 interface AuthContextType {
   currentUser: User | null;
   userProfile: UserProfile | null;
   loading: boolean;
-  registerStudent: (registrationNumber: string, password: string) => Promise<void>;
+  registerStudent: (registrationNumber: string, password: string, department?: string) => Promise<void>;
   loginStudent: (registrationNumber: string, password: string) => Promise<void>;
-  loginAdmin: (email: string, password: string) => Promise<void>;
+  loginAdminOrStaff: (email: string, password: string, selectedRole: 'admin' | 'hod' | 'dean') => Promise<void>;
+  createHodAccount: (name: string, email: string, password: string, department: string) => Promise<UserProfile>;
+  createDeanAccount: (name: string, email: string, password: string, deanCategory: DeanCategory) => Promise<UserProfile>;
+  createStudentAccount: (student: StudentImportRow) => Promise<UserProfile>;
   logout: () => Promise<void>;
 }
 
@@ -63,8 +108,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const storedMock = localStorage.getItem(MOCK_CURRENT_USER_KEY);
         if (storedMock) {
           const parsed: UserProfile = JSON.parse(storedMock);
-          setUserProfile(parsed);
-          setCurrentUser({ uid: parsed.uid, email: parsed.email || `${parsed.registrationNumber}@dav-medical.local` } as User);
+          const dept = getCanonicalDepartment(parsed.departmentId || parsed.departmentName || parsed.department || '');
+          const deanCat = getCanonicalDeanCategory(parsed.deanCategoryId || parsed.deanCategoryName || parsed.deanCategory || '');
+          
+          const fullProfile: UserProfile = {
+            ...parsed,
+            departmentId: dept.departmentId,
+            departmentName: dept.departmentName,
+            department: dept.departmentName,
+            deanCategoryId: deanCat.deanCategoryId,
+            deanCategoryName: deanCat.deanCategoryName,
+            deanCategory: deanCat.deanCategoryName as DeanCategory
+          };
+
+          setUserProfile(fullProfile);
+          setCurrentUser({ uid: fullProfile.uid, email: fullProfile.email || `${fullProfile.registrationNumber}@dav-medical.local` } as User);
         }
       } catch (e) {
         console.error('Error restoring mock user:', e);
@@ -73,45 +131,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const registerStudent = async (registrationNumber: string, password: string): Promise<void> => {
-    const cleanRegNo = registrationNumber.trim().toUpperCase();
-    if (!cleanRegNo) {
-      throw new Error('Registration number is required.');
-    }
-
-    const internalEmail = deriveInternalEmail(cleanRegNo);
-
-    if (isLiveFirebaseConfigured) {
-      try {
-        const userCred = await createUserWithEmailAndPassword(auth, internalEmail, password);
-        const profile = await createUserProfileInFirestore(userCred.user.uid, {
-          registrationNumber: cleanRegNo,
-          role: 'student'
-        });
-        setUserProfile(profile);
-      } catch (error: any) {
-        console.error('Student registration error:', error);
-        if (error.code === 'auth/email-already-in-use') {
-          throw new Error(`Registration Number "${cleanRegNo}" is already registered. Please login instead.`);
-        } else if (error.code === 'auth/weak-password') {
-          throw new Error('Password should be at least 6 characters long.');
-        }
-        throw new Error(error.message || 'Registration failed. Please check your credentials.');
-      }
-    } else {
-      // Mock registration
-      const mockUid = `std_${cleanRegNo}_${Date.now()}`;
-      const profile: UserProfile = {
-        uid: mockUid,
-        registrationNumber: cleanRegNo,
-        role: 'student',
-        createdAt: new Date().toISOString()
-      };
-      await createUserProfileInFirestore(mockUid, { registrationNumber: cleanRegNo, role: 'student' });
-      localStorage.setItem(MOCK_CURRENT_USER_KEY, JSON.stringify(profile));
-      setUserProfile(profile);
-      setCurrentUser({ uid: mockUid, email: internalEmail } as User);
-    }
+  const registerStudent = async (
+    _registrationNumber: string, 
+    _password: string, 
+    _department?: string
+  ): Promise<void> => {
+    throw new Error('Public registration is disabled. Student accounts must be provisioned by DAV University Administration.');
   };
 
   const loginStudent = async (registrationNumber: string, password: string): Promise<void> => {
@@ -142,22 +167,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } else {
       // Mock login
       const mockUid = `std_${cleanRegNo}`;
+      const mockUsers = getMockUsers();
+      const existing = mockUsers[mockUid] || Object.values(mockUsers).find(u => u.registrationNumber === cleanRegNo);
+
+      const dept = getCanonicalDepartment(existing?.departmentId || existing?.departmentName || existing?.department || 'CSE');
+
       const profile: UserProfile = {
-        uid: mockUid,
+        uid: existing?.uid || mockUid,
         registrationNumber: cleanRegNo,
+        name: existing?.name || 'Student Name',
         role: 'student',
-        createdAt: new Date().toISOString()
+        departmentId: dept.departmentId,
+        departmentName: dept.departmentName,
+        department: dept.departmentName,
+        createdAt: existing?.createdAt || new Date().toISOString()
       };
+      saveMockUser(profile);
       localStorage.setItem(MOCK_CURRENT_USER_KEY, JSON.stringify(profile));
       setUserProfile(profile);
-      setCurrentUser({ uid: mockUid, email: internalEmail } as User);
+      setCurrentUser({ uid: profile.uid, email: internalEmail } as User);
     }
   };
 
-  const loginAdmin = async (email: string, password: string): Promise<void> => {
-    const cleanEmail = email.trim();
+  const loginAdminOrStaff = async (
+    email: string, 
+    password: string, 
+    selectedRole: 'admin' | 'hod' | 'dean'
+  ): Promise<void> => {
+    const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail) {
-      throw new Error('Please enter your admin email address.');
+      throw new Error('Please enter your email address.');
     }
 
     if (isLiveFirebaseConfigured) {
@@ -165,28 +204,412 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const userCred = await signInWithEmailAndPassword(auth, cleanEmail, password);
         const profile = await getUserProfileFromFirestore(userCred.user.uid);
 
-        if (!profile || profile.role !== 'admin') {
+        if (!profile) {
           await firebaseSignOut(auth);
-          throw new Error('Access Denied: You do not have administrator permissions.');
+          throw new Error('Account Error: User profile not found in system.');
         }
+
+        if (profile.role !== selectedRole) {
+          await firebaseSignOut(auth);
+          throw new Error(`Access Denied: Your account role (${profile.role.toUpperCase()}) does not match the selected ${selectedRole.toUpperCase()} panel.`);
+        }
+
         setUserProfile(profile);
       } catch (error: any) {
-        console.error('Admin login error:', error);
-        throw new Error('Invalid Admin email or password.');
+        console.error('Admin/Staff login error:', error);
+        if (error.message.includes('Access Denied')) {
+          throw error;
+        }
+        throw new Error('Invalid email, password, or account role credentials.');
       }
     } else {
-      // Mock admin login
-      const mockUid = `admin_${Date.now()}`;
+      // Mock admin or staff login
+      const mockUsers = getMockUsers();
+      let matched = Object.values(mockUsers).find(u => u.email?.toLowerCase() === cleanEmail);
+
+      // Default seed profiles for demo testing
+      if (!matched) {
+        if (selectedRole === 'admin') {
+          matched = {
+            uid: `admin_seed_${Date.now()}`,
+            name: 'System Admin',
+            email: cleanEmail,
+            role: 'admin',
+            createdAt: new Date().toISOString()
+          };
+          saveMockUser(matched);
+        } else if (selectedRole === 'hod') {
+          const dept = getCanonicalDepartment('Computer Science & Engineering');
+          matched = {
+            uid: `hod_seed_${Date.now()}`,
+            name: 'Dr. ABC (HOD)',
+            email: cleanEmail,
+            role: 'hod',
+            departmentId: dept.departmentId,
+            departmentName: dept.departmentName,
+            department: dept.departmentName,
+            createdAt: new Date().toISOString()
+          };
+          saveMockUser(matched);
+        } else if (selectedRole === 'dean') {
+          const deanCat = getCanonicalDeanCategory('Computer Science & Technology');
+          matched = {
+            uid: `dean_seed_${Date.now()}`,
+            name: 'Dr. XYZ (Dean)',
+            email: cleanEmail,
+            role: 'dean',
+            deanCategoryId: deanCat.deanCategoryId,
+            deanCategoryName: deanCat.deanCategoryName,
+            deanCategory: deanCat.deanCategoryName as DeanCategory,
+            createdAt: new Date().toISOString()
+          };
+          saveMockUser(matched);
+        }
+      }
+
+      if (!matched) {
+        throw new Error('Account not found.');
+      }
+
+      if (matched.role !== selectedRole) {
+        throw new Error(`Access Denied: Account role (${matched.role.toUpperCase()}) does not match the selected ${selectedRole.toUpperCase()} panel.`);
+      }
+
+      // Normalize matched canonical fields
+      const dept = getCanonicalDepartment(matched.departmentId || matched.departmentName || matched.department || '');
+      const deanCat = getCanonicalDeanCategory(matched.deanCategoryId || matched.deanCategoryName || matched.deanCategory || '');
+
+      const fullProfile: UserProfile = {
+        ...matched,
+        departmentId: dept.departmentId,
+        departmentName: dept.departmentName,
+        department: dept.departmentName,
+        deanCategoryId: deanCat.deanCategoryId,
+        deanCategoryName: deanCat.deanCategoryName,
+        deanCategory: deanCat.deanCategoryName as DeanCategory
+      };
+
+      saveMockUser(fullProfile);
+      localStorage.setItem(MOCK_CURRENT_USER_KEY, JSON.stringify(fullProfile));
+      setUserProfile(fullProfile);
+      setCurrentUser({ uid: fullProfile.uid, email: cleanEmail } as User);
+    }
+  };
+
+  const createHodAccount = async (
+    name: string,
+    email: string,
+    password: string,
+    department: string
+  ): Promise<UserProfile> => {
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanName = name.trim();
+    const dept = getCanonicalDepartment(department);
+
+    if (!cleanName || !cleanEmail || !password || !dept.departmentId) {
+      throw new Error('All HOD account fields are required.');
+    }
+
+    if (isLiveFirebaseConfigured) {
+      const primaryAdmin = auth.currentUser;
+      if (!primaryAdmin) {
+        throw new Error('Administrative privilege required: No active administrator session found in primary Firebase Auth.');
+      }
+
+      if (import.meta.env.DEV) {
+        console.debug('[ADMIN_PROVISIONING] Phase 1 - Primary Admin verification passed', {
+          operation: 'create_hod_account',
+          adminUid: primaryAdmin.uid,
+          targetDepartment: dept.departmentId
+        });
+      }
+
+      let userCred;
+      try {
+        const secondaryAuth = await getSecondaryAuth();
+        userCred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, password);
+        
+        if (import.meta.env.DEV) {
+          console.debug('[ADMIN_PROVISIONING] Phase 2 - Auth account created via secondary instance', {
+            operation: 'create_hod_account',
+            newUid: userCred.user.uid,
+            primaryAdminUid: auth.currentUser?.uid
+          });
+        }
+
+        // Clean up secondary session immediately to prevent persistence leakage
+        await firebaseSignOut(secondaryAuth).catch(() => {});
+      } catch (authErr: any) {
+        if (import.meta.env.DEV) {
+          console.error('[ADMIN_PROVISIONING_ERROR] Phase 2 failed (Firebase Auth)', {
+            operation: 'create_hod_account',
+            code: authErr?.code,
+            message: authErr?.message
+          });
+        }
+        throw new Error(authErr.message || 'Failed to create HOD authentication account.');
+      }
+
+      // Assert primary Admin session remains active
+      if (!auth.currentUser || auth.currentUser.uid !== primaryAdmin.uid) {
+        throw new Error('Security state failure: Primary Administrator session was altered during account provisioning.');
+      }
+
+      try {
+        if (import.meta.env.DEV) {
+          console.debug('[ADMIN_PROVISIONING] Phase 3 - Pre-write verification:');
+          console.debug('  capturedAdminUid:            ', primaryAdmin.uid);
+          console.debug('  currentPrimaryAuthUid:       ', auth.currentUser?.uid || 'NONE');
+          console.debug('  uidMatches:                  ', auth.currentUser?.uid === primaryAdmin.uid);
+          console.debug('  isPrimaryAuthPresent:        ', Boolean(auth.currentUser));
+          console.debug('  targetDoc:                   ', `users/${userCred.user.uid}`);
+          console.debug('  targetRole:                  ', 'hod');
+        }
+
+        const profile = await createUserProfileInFirestore(userCred.user.uid, {
+          name: cleanName,
+          email: cleanEmail,
+          role: 'hod',
+          departmentId: dept.departmentId,
+          departmentName: dept.departmentName
+        });
+        return profile;
+      } catch (firestoreErr: any) {
+        if (import.meta.env.DEV) {
+          console.error('[ADMIN_PROVISIONING_ERROR] Phase 3 failed (Firestore profile write)');
+          console.error('  error.code:                  ', firestoreErr?.code || 'undefined');
+          console.error('  error.message:               ', firestoreErr?.message || 'undefined');
+          console.error('  error.name:                  ', firestoreErr?.name || 'undefined');
+          console.error('  targetDoc:                   ', `users/${userCred.user.uid}`);
+          console.error('  targetRole:                  ', 'hod');
+          console.error('  primaryAuthUid:              ', auth.currentUser?.uid || 'NONE');
+          console.error('  isPrimaryAuthPresent:        ', Boolean(auth.currentUser));
+        }
+        throw new Error(firestoreErr.message || 'Failed to write HOD profile to database.');
+      }
+    } else {
+      const mockUid = `hod_${cleanEmail.replace(/[^a-z0-9]/g, '_')}_${Date.now()}`;
       const profile: UserProfile = {
         uid: mockUid,
+        name: cleanName,
         email: cleanEmail,
-        role: 'admin',
+        role: 'hod',
+        departmentId: dept.departmentId,
+        departmentName: dept.departmentName,
+        department: dept.departmentName,
         createdAt: new Date().toISOString()
       };
-      await createUserProfileInFirestore(mockUid, { email: cleanEmail, role: 'admin' });
-      localStorage.setItem(MOCK_CURRENT_USER_KEY, JSON.stringify(profile));
-      setUserProfile(profile);
-      setCurrentUser({ uid: mockUid, email: cleanEmail } as User);
+      saveMockUser(profile);
+      return profile;
+    }
+  };
+
+  const createDeanAccount = async (
+    name: string,
+    email: string,
+    password: string,
+    deanCategoryInput: DeanCategory
+  ): Promise<UserProfile> => {
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanName = name.trim();
+    const deanCat = getCanonicalDeanCategory(deanCategoryInput);
+
+    if (!cleanName || !cleanEmail || !password || !deanCat.deanCategoryId) {
+      throw new Error('All Dean account fields are required.');
+    }
+
+    if (isLiveFirebaseConfigured) {
+      const primaryAdmin = auth.currentUser;
+      if (!primaryAdmin) {
+        throw new Error('Administrative privilege required: No active administrator session found in primary Firebase Auth.');
+      }
+
+      if (import.meta.env.DEV) {
+        console.debug('[ADMIN_PROVISIONING] Phase 1 - Primary Admin verification passed', {
+          operation: 'create_dean_account',
+          adminUid: primaryAdmin.uid,
+          targetCategory: deanCat.deanCategoryId
+        });
+      }
+
+      let userCred;
+      try {
+        const secondaryAuth = await getSecondaryAuth();
+        userCred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, password);
+
+        if (import.meta.env.DEV) {
+          console.debug('[ADMIN_PROVISIONING] Phase 2 - Auth account created via secondary instance', {
+            operation: 'create_dean_account',
+            newUid: userCred.user.uid,
+            primaryAdminUid: auth.currentUser?.uid
+          });
+        }
+
+        // Clean up secondary session immediately
+        await firebaseSignOut(secondaryAuth).catch(() => {});
+      } catch (authErr: any) {
+        if (import.meta.env.DEV) {
+          console.error('[ADMIN_PROVISIONING_ERROR] Phase 2 failed (Firebase Auth)', {
+            operation: 'create_dean_account',
+            code: authErr?.code,
+            message: authErr?.message
+          });
+        }
+        throw new Error(authErr.message || 'Failed to create Dean authentication account.');
+      }
+
+      // Assert primary Admin session remains active
+      if (!auth.currentUser || auth.currentUser.uid !== primaryAdmin.uid) {
+        throw new Error('Security state failure: Primary Administrator session was altered during account provisioning.');
+      }
+
+      try {
+        if (import.meta.env.DEV) {
+          console.debug('[ADMIN_PROVISIONING] Phase 3 - Pre-write verification:');
+          console.debug('  capturedAdminUid:            ', primaryAdmin.uid);
+          console.debug('  currentPrimaryAuthUid:       ', auth.currentUser?.uid || 'NONE');
+          console.debug('  uidMatches:                  ', auth.currentUser?.uid === primaryAdmin.uid);
+          console.debug('  isPrimaryAuthPresent:        ', Boolean(auth.currentUser));
+          console.debug('  targetDoc:                   ', `users/${userCred.user.uid}`);
+          console.debug('  targetRole:                  ', 'dean');
+        }
+
+        const profile = await createUserProfileInFirestore(userCred.user.uid, {
+          name: cleanName,
+          email: cleanEmail,
+          role: 'dean',
+          deanCategoryId: deanCat.deanCategoryId,
+          deanCategoryName: deanCat.deanCategoryName,
+          deanCategory: deanCat.deanCategoryName as DeanCategory
+        });
+        return profile;
+      } catch (firestoreErr: any) {
+        if (import.meta.env.DEV) {
+          console.error('[ADMIN_PROVISIONING_ERROR] Phase 3 failed (Firestore profile write)');
+          console.error('  error.code:                  ', firestoreErr?.code || 'undefined');
+          console.error('  error.message:               ', firestoreErr?.message || 'undefined');
+          console.error('  error.name:                  ', firestoreErr?.name || 'undefined');
+          console.error('  targetDoc:                   ', `users/${userCred.user.uid}`);
+          console.error('  targetRole:                  ', 'dean');
+          console.error('  primaryAuthUid:              ', auth.currentUser?.uid || 'NONE');
+          console.error('  isPrimaryAuthPresent:        ', Boolean(auth.currentUser));
+        }
+        throw new Error(firestoreErr.message || 'Failed to write Dean profile to database.');
+      }
+    } else {
+      const mockUid = `dean_${cleanEmail.replace(/[^a-z0-9]/g, '_')}_${Date.now()}`;
+      const profile: UserProfile = {
+        uid: mockUid,
+        name: cleanName,
+        email: cleanEmail,
+        role: 'dean',
+        deanCategoryId: deanCat.deanCategoryId,
+        deanCategoryName: deanCat.deanCategoryName,
+        deanCategory: deanCat.deanCategoryName as DeanCategory,
+        createdAt: new Date().toISOString()
+      };
+      saveMockUser(profile);
+      return profile;
+    }
+  };
+
+  const createStudentAccount = async (student: StudentImportRow): Promise<UserProfile> => {
+    const cleanRegNo = student.registrationNumber.trim().toUpperCase();
+    const password = student.password || '1234567890';
+    const internalEmail = deriveInternalEmail(cleanRegNo);
+    const dept = getCanonicalDepartment(student.department);
+
+    if (isLiveFirebaseConfigured) {
+      const primaryAdmin = auth.currentUser;
+      if (!primaryAdmin) {
+        throw new Error('Administrative privilege required: No active administrator session found in primary Firebase Auth.');
+      }
+
+      if (import.meta.env.DEV) {
+        console.debug('[ADMIN_PROVISIONING] Phase 1 - Primary Admin verification passed', {
+          operation: 'create_student_account',
+          adminUid: primaryAdmin.uid,
+          registrationNumber: cleanRegNo
+        });
+      }
+
+      let userCred;
+      try {
+        const secondaryAuth = await getSecondaryAuth();
+        userCred = await createUserWithEmailAndPassword(secondaryAuth, internalEmail, password);
+
+        if (import.meta.env.DEV) {
+          console.debug('[ADMIN_PROVISIONING] Phase 2 - Auth account created via secondary instance', {
+            operation: 'create_student_account',
+            newUid: userCred.user.uid,
+            primaryAdminUid: auth.currentUser?.uid
+          });
+        }
+
+        // Clean up secondary session immediately
+        await firebaseSignOut(secondaryAuth).catch(() => {});
+      } catch (authErr: any) {
+        if (import.meta.env.DEV) {
+          console.error('[ADMIN_PROVISIONING_ERROR] Phase 2 failed (Firebase Auth)', {
+            operation: 'create_student_account',
+            code: authErr?.code,
+            message: authErr?.message
+          });
+        }
+        throw new Error(authErr.message || `Failed to create student authentication account for ${cleanRegNo}.`);
+      }
+
+      // Assert primary Admin session remains active
+      if (!auth.currentUser || auth.currentUser.uid !== primaryAdmin.uid) {
+        throw new Error('Security state failure: Primary Administrator session was altered during account provisioning.');
+      }
+
+      try {
+        if (import.meta.env.DEV) {
+          console.debug('[ADMIN_PROVISIONING] Phase 3 - Pre-write verification:');
+          console.debug('  capturedAdminUid:            ', primaryAdmin.uid);
+          console.debug('  currentPrimaryAuthUid:       ', auth.currentUser?.uid || 'NONE');
+          console.debug('  uidMatches:                  ', auth.currentUser?.uid === primaryAdmin.uid);
+          console.debug('  isPrimaryAuthPresent:        ', Boolean(auth.currentUser));
+          console.debug('  targetDoc:                   ', `users/${userCred.user.uid}`);
+          console.debug('  targetRole:                  ', 'student');
+        }
+
+        const profile = await createUserProfileInFirestore(userCred.user.uid, {
+          registrationNumber: cleanRegNo,
+          name: student.name,
+          role: 'student',
+          departmentId: dept.departmentId,
+          departmentName: dept.departmentName
+        });
+        return profile;
+      } catch (firestoreErr: any) {
+        if (import.meta.env.DEV) {
+          console.error('[ADMIN_PROVISIONING_ERROR] Phase 3 failed (Firestore profile write)');
+          console.error('  error.code:                  ', firestoreErr?.code || 'undefined');
+          console.error('  error.message:               ', firestoreErr?.message || 'undefined');
+          console.error('  error.name:                  ', firestoreErr?.name || 'undefined');
+          console.error('  targetDoc:                   ', `users/${userCred.user.uid}`);
+          console.error('  targetRole:                  ', 'student');
+          console.error('  primaryAuthUid:              ', auth.currentUser?.uid || 'NONE');
+          console.error('  isPrimaryAuthPresent:        ', Boolean(auth.currentUser));
+        }
+        throw new Error(firestoreErr.message || `Failed to write student profile for ${cleanRegNo} to database.`);
+      }
+    } else {
+      const mockUid = `std_${cleanRegNo}`;
+      const profile: UserProfile = {
+        uid: mockUid,
+        registrationNumber: cleanRegNo,
+        name: student.name,
+        role: 'student',
+        departmentId: dept.departmentId,
+        departmentName: dept.departmentName,
+        department: dept.departmentName,
+        createdAt: new Date().toISOString()
+      };
+      saveMockUser(profile);
+      return profile;
     }
   };
 
@@ -207,7 +630,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         registerStudent,
         loginStudent,
-        loginAdmin,
+        loginAdminOrStaff,
+        createHodAccount,
+        createDeanAccount,
+        createStudentAccount,
         logout
       }}
     >

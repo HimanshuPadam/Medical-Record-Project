@@ -5,7 +5,7 @@ import { UserRole } from '../types';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
-  allowedRole: UserRole;
+  allowedRole: UserRole | UserRole[];
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRole }) => {
@@ -23,16 +23,22 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
     );
   }
 
+  const allowedRoles = Array.isArray(allowedRole) ? allowedRole : [allowedRole];
+
   if (!userProfile) {
-    if (allowedRole === 'admin') {
+    if (allowedRoles.includes('admin') || allowedRoles.includes('hod') || allowedRoles.includes('dean')) {
       return <Navigate to="/admin/login" state={{ from: location }} replace />;
     }
     return <Navigate to="/student/login" state={{ from: location }} replace />;
   }
 
-  if (userProfile.role !== allowedRole) {
+  if (!allowedRoles.includes(userProfile.role)) {
     if (userProfile.role === 'admin') {
       return <Navigate to="/admin/dashboard" replace />;
+    } else if (userProfile.role === 'hod') {
+      return <Navigate to="/hod/dashboard" replace />;
+    } else if (userProfile.role === 'dean') {
+      return <Navigate to="/dean/dashboard" replace />;
     } else {
       return <Navigate to="/student/dashboard" replace />;
     }

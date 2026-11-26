@@ -1,6 +1,6 @@
 import React from 'react';
 import { useAuth } from '../context/AuthContext';
-import { LogOut, Shield, GraduationCap, Building2 } from 'lucide-react';
+import { LogOut, Shield, GraduationCap, Building2, Briefcase, UserCheck } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
 export const Header: React.FC = () => {
@@ -42,7 +42,6 @@ export const Header: React.FC = () => {
                 alt="DAV University Logo" 
                 className="w-full h-full object-contain"
                 onError={(e) => {
-                  // Fallback logo if image fails to render
                   (e.target as HTMLElement).style.display = 'none';
                   (e.target as HTMLElement).nextElementSibling?.classList.remove('hidden');
                 }}
@@ -65,23 +64,27 @@ export const Header: React.FC = () => {
           </Link>
         </div>
 
-        {/* User profile & Navigation */}
+        {/* User profile & Single Unified Logout */}
         {userProfile && (
           <div className="flex items-center space-x-4">
             <div className="hidden md:flex items-center space-x-3 px-3 py-1.5 rounded-md bg-slate-800/80 border border-slate-700">
-              {userProfile.role === 'admin' ? (
-                <Shield className="w-4 h-4 text-amber-400" />
-              ) : (
-                <GraduationCap className="w-4 h-4 text-blue-400" />
-              )}
+              {userProfile.role === 'admin' && <Shield className="w-4 h-4 text-amber-400" />}
+              {userProfile.role === 'hod' && <UserCheck className="w-4 h-4 text-amber-400" />}
+              {userProfile.role === 'dean' && <Briefcase className="w-4 h-4 text-amber-400" />}
+              {userProfile.role === 'student' && <GraduationCap className="w-4 h-4 text-blue-400" />}
+              
               <div className="text-left text-xs">
                 <p className="font-semibold text-slate-200">
-                  {userProfile.role === 'admin' 
-                    ? userProfile.email 
-                    : `Reg: ${userProfile.registrationNumber}`}
+                  {userProfile.role === 'admin' && (userProfile.email || 'Administrator')}
+                  {userProfile.role === 'hod' && (userProfile.name || userProfile.email || 'HOD Coordinator')}
+                  {userProfile.role === 'dean' && (userProfile.name || userProfile.email || 'Dean')}
+                  {userProfile.role === 'student' && (userProfile.registrationNumber ? `Reg: ${userProfile.registrationNumber}` : 'Student')}
                 </p>
-                <p className="text-[10px] text-amber-400 capitalize font-medium">
-                  {userProfile.role === 'admin' ? 'University Administrator' : 'Enrolled Student'}
+                <p className="text-[10px] text-amber-400 font-medium">
+                  {userProfile.role === 'admin' && 'University Administrator'}
+                  {userProfile.role === 'hod' && `HOD • ${userProfile.department || 'Department'}`}
+                  {userProfile.role === 'dean' && `Dean • ${userProfile.deanCategory || 'Category'}`}
+                  {userProfile.role === 'student' && 'Enrolled Student'}
                 </p>
               </div>
             </div>
@@ -91,8 +94,8 @@ export const Header: React.FC = () => {
               className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-md bg-slate-800 hover:bg-rose-950/40 text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-800/50 text-xs font-medium transition-all cursor-pointer"
               title="Logout"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Logout</span>
+              <LogOut className="w-3.5 h-3.5 text-rose-400" />
+              <span>Logout</span>
             </button>
           </div>
         )}
